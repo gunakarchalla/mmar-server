@@ -179,7 +179,7 @@ roleInstanceRouter.delete(
   "/rolesInstances/:uuid",
   verif_role_instance_deletion,
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_role_controller.delete_role_instances_by_uuid
 );
 
@@ -345,7 +345,7 @@ roleInstanceRouter.delete(
   "/relationclassesInstances/:uuid/rolesInstances",
   verif_role_instance_deletion,
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_role_controller.delete_role_instances_for_parent
 );
 

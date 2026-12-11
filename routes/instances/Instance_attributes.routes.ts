@@ -183,7 +183,7 @@ attributeInstanceRouter.delete(
   */
   "/attributesInstances/:uuid",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_attribute_controller.delete_attribute_instance_by_uuid
 );
 
@@ -209,7 +209,7 @@ attributeInstanceRouter.post(
 attributeInstanceRouter.delete(
   "/classesInstances/:uuid/attributesInstances",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_attribute_controller.delete_attribute_instance_for_class
 );
 
@@ -235,7 +235,7 @@ attributeInstanceRouter.post(
 attributeInstanceRouter.delete(
   "/relationclassesInstances/:uuid/attributesInstances",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_attribute_controller.delete_attribute_instance_for_class
 );
 

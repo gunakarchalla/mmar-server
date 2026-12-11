@@ -89,7 +89,7 @@ bendpointInstanceRouter.delete(
   */
   "/bendpointsInstances/:uuid",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_bendpoint_controller.delete_bendpoint_instances_by_uuid 
 );
 

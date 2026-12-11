@@ -13,6 +13,12 @@ import { HTTP403NORIGHT } from "./error_handling/standard_errors.middleware";
  * They correspond one to one with the read_access / edit_access / delete_access
  * columns of scene_instance_user_access, and with the sceneinstance_*_check
  * queries that read them.
+ *
+ * A right is not the HTTP verb of the same name. Removing an object from a scene
+ * changes what the scene contains, just as adding one does, so deleting an object,
+ * or the children of one object, needs edit. Delete is kept for the scene instance
+ * as a whole: deleting the scene itself, managing who may access it, and the
+ * routes that empty it in a single call.
  */
 export type SceneAccess = "read" | "edit" | "delete";
 
@@ -89,7 +95,7 @@ export async function has_scene_access(
  * boundary to be authorized against.
  *
  * Must be placed after authenticate_token.
- * @param {SceneAccess} access - The right the verb of the route requires.
+ * @param {SceneAccess} access - The right the route requires (see SceneAccess).
  * @param {string} param - The path parameter naming the instance object.
  * @returns {RequestHandler} - The middleware.
  */
@@ -131,7 +137,7 @@ export function authorize_instance_object(
  * one already, and a second check would be redundant.
  *
  * Must be placed after authenticate_token.
- * @param {SceneAccess} access - The right the verb of the route requires.
+ * @param {SceneAccess} access - The right the route requires (see SceneAccess).
  * @param {string} param - The path parameter naming the scene instance.
  * @returns {RequestHandler} - The middleware.
  */

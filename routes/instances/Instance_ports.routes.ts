@@ -132,7 +132,7 @@ portInstanceRouter.delete(
   */
   "/portsInstances/:uuid",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_port_controller.delete_port_instances_by_uuid
 );
 
