@@ -21,7 +21,9 @@ const server = chai.request(API_URL);
  * The objects below all belong to one scene owned by the administrator. An
  * outsider, who has no entry at all in scene_instance_user_access for it, must be
  * refused every verb; a reader, who has read access and nothing more, must be able
- * to GET them and nothing more.
+ * to GET them and nothing more. An editor may also delete them, since removing an
+ * object changes the scene just as adding one does, but may neither delete the
+ * scene itself nor empty it in one call: those need the delete right.
  */
 describe("Scene instance authorization tests", function () {
     this.timeout(TIMEOUT);
@@ -42,8 +44,13 @@ describe("Scene instance authorization tests", function () {
         portInstanceUuid: uuidv4(),
         attributeInstanceUuid: uuidv4(),
 
+        spareClassInstanceUuid: uuidv4(),
+        sparePortInstanceUuid: uuidv4(),
+        spareAttributeInstanceUuid: uuidv4(),
+
         outsiderUuid: uuidv4(),
         readerUuid: uuidv4(),
+        editorUuid: uuidv4(),
     };
 
     const CLASS_INSTANCE_NAME = "Authz test class instance";
@@ -52,8 +59,10 @@ describe("Scene instance authorization tests", function () {
 
     const outsiderName = `test_authz_outsider_${uuids.outsiderUuid}`;
     const readerName = `test_authz_reader_${uuids.readerUuid}`;
+    const editorName = `test_authz_editor_${uuids.editorUuid}`;
     let outsiderToken: string;
     let readerToken: string;
+    let editorToken: string;
 
     /**
      * @description - The objects of the scene that the tests address by their own
@@ -228,12 +237,19 @@ describe("Scene instance authorization tests", function () {
 
         outsiderToken = await create_user(uuids.outsiderUuid, outsiderName);
         readerToken = await create_user(uuids.readerUuid, readerName);
+        editorToken = await create_user(uuids.editorUuid, editorName);
 
         await server
             .post(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/access`)
             .set("content-type", "application/json")
             .set("Cookie", "authcookie=" + token)
             .send({ uuid_user: uuids.readerUuid, access: "read" });
+
+        await server
+            .post(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/access`)
+            .set("content-type", "application/json")
+            .set("Cookie", "authcookie=" + token)
+            .send({ uuid_user: uuids.editorUuid, access: "edit" });
     });
 
     after(async () => {
@@ -378,6 +394,133 @@ describe("Scene instance authorization tests", function () {
             const res = await server
                 .delete(`/instances/classesInstances/${uuids.classInstanceUuid}`)
                 .set("Cookie", "authcookie=" + readerToken);
+            expect(res.status).to.equal(403);
+        });
+    });
+
+    // -------------------------------------------------------------------------
+    // A user with edit access. Removing an object from a scene changes what the
+    // scene contains, just as adding one does, so an editor may delete the
+    // objects in it. The scene as a whole stays with the delete right.
+    // -------------------------------------------------------------------------
+
+    describe("A user with edit access to the scene", function () {
+        /**
+         * @description - One spare object of each kind for the editor to delete,
+         * so that the fixture the other sections check is left as it was.
+         *
+         * Each comes with the listing that holds it. A GET of a deleted object by
+         * its own uuid answers 500 rather than 404, so whether it is gone is read
+         * from the listing instead.
+         * @returns - The three spare objects.
+         */
+        const spares = () => [
+            {
+                what: "class instance",
+                uuid: uuids.spareClassInstanceUuid,
+                path: `/instances/classesInstances/${uuids.spareClassInstanceUuid}`,
+                listing: `/instances/sceneInstances/${uuids.sceneInstanceUuid}/classesInstances`,
+            },
+            {
+                what: "attribute instance",
+                uuid: uuids.spareAttributeInstanceUuid,
+                path: `/instances/attributesInstances/${uuids.spareAttributeInstanceUuid}`,
+                listing: `/instances/classesInstances/${uuids.classInstanceUuid}/attributesInstances`,
+            },
+            {
+                what: "port instance",
+                uuid: uuids.sparePortInstanceUuid,
+                path: `/instances/portsInstances/${uuids.sparePortInstanceUuid}`,
+                listing: `/instances/sceneInstances/${uuids.sceneInstanceUuid}/portsInstances`,
+            },
+        ];
+
+        /**
+         * @description - Whether the administrator finds an object in a listing.
+         * @param {string} listing - The route that lists the object's siblings.
+         * @param {string} uuid - The object to look for.
+         * @returns {Promise<boolean>} - True if it is listed.
+         */
+        async function listed(listing: string, uuid: string): Promise<boolean> {
+            const res = await server
+                .get(listing)
+                .set("Cookie", "authcookie=" + token);
+            expect(res.status, listing).to.equal(200);
+            return res.body.some((object: { uuid: string }) => object.uuid === uuid);
+        }
+
+        before(async () => {
+            await server
+                .post(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/classesInstances`)
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + token)
+                .send({
+                    uuid: uuids.spareClassInstanceUuid,
+                    uuid_class: uuids.classUuid,
+                    name: "Authz test spare class instance",
+                });
+
+            await server
+                .post(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/portsInstances`)
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + token)
+                .send([
+                    {
+                        uuid: uuids.sparePortInstanceUuid,
+                        uuid_port: uuids.portUuid,
+                        name: "Authz test spare port instance",
+                        uuid_scene_instance: uuids.sceneInstanceUuid,
+                    },
+                ]);
+
+            await server
+                .post(`/instances/classesInstances/${uuids.classInstanceUuid}/attributesInstances`)
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + token)
+                .send([
+                    {
+                        uuid: uuids.spareAttributeInstanceUuid,
+                        uuid_attribute: uuids.attributeUuid,
+                        value: ATTRIBUTE_INSTANCE_VALUE,
+                    },
+                ]);
+        });
+
+        for (const { what, uuid, path, listing } of spares()) {
+            it(`can DELETE the spare ${what} by uuid`, async () => {
+                // The positive control: without it, "not listed" below could
+                // equally mean the spare was never created.
+                expect(await listed(listing, uuid), "listed before").to.equal(true);
+
+                const res = await server
+                    .delete(path)
+                    .set("Cookie", "authcookie=" + editorToken);
+                expect(res.status).to.equal(200);
+
+                expect(await listed(listing, uuid), "listed after").to.equal(false);
+            });
+        }
+
+        it("cannot empty the scene in one call", async () => {
+            const res = await server
+                .delete(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/classesInstances`)
+                .set("Cookie", "authcookie=" + editorToken);
+            expect(res.status).to.equal(403);
+        });
+
+        it("cannot delete the scene itself", async () => {
+            const res = await server
+                .delete(`/instances/sceneInstances/${uuids.sceneInstanceUuid}`)
+                .set("Cookie", "authcookie=" + editorToken);
+            expect(res.status).to.equal(403);
+        });
+
+        it("cannot change who may access the scene", async () => {
+            const res = await server
+                .post(`/instances/sceneInstances/${uuids.sceneInstanceUuid}/access`)
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + editorToken)
+                .send({ uuid_user: uuids.readerUuid, access: "edit" });
             expect(res.status).to.equal(403);
         });
     });

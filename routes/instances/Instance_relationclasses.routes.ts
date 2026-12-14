@@ -175,7 +175,7 @@ relationClassInstanceRouter.delete(
 */
   "/relationclassesInstances/:uuid",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_relationclass_controller.delete_relationclass_instances_by_uuid
 );
 

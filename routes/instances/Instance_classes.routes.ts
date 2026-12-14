@@ -174,7 +174,7 @@ classInstanceRouter.delete(
   */
   "/classesInstances/:uuid",
   authenticate_token,
-  authorize_instance_object("delete"),
+  authorize_instance_object("edit"),
   Instance_classes_controller.delete_class_instance_by_uuid
 );
 
