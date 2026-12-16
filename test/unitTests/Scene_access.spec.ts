@@ -23,6 +23,7 @@ describe("Scene instance access management tests", function () {
         sceneTypeUuid: uuidv4(),
         sceneInstanceUuid: uuidv4(),
         secondUserUuid: uuidv4(),
+        copySceneInstanceUuid: uuidv4(),
     };
     const secondUsername = `test_access_user_${uuids.secondUserUuid}`;
     const secondPassword = `pw_${uuids.secondUserUuid}`;
@@ -82,6 +83,7 @@ describe("Scene instance access management tests", function () {
             uuids.sceneTypeUuid,
             uuids.sceneInstanceUuid,
             uuids.secondUserUuid,
+            uuids.copySceneInstanceUuid,
         ]);
     });
 
@@ -316,6 +318,112 @@ describe("Scene instance access management tests", function () {
                 .set("Cookie", "authcookie=" + token)
                 .send({ access: "read" });
             expect(res.status).to.equal(409);
+        });
+    });
+
+    // -------------------------------------------------------------------------
+    // A copy saved by a reader: anyone who can read a scene may duplicate it, and
+    // the copy is theirs alone. The modeling client's "Duplicate SceneInstance"
+    // saves its copy through this same PATCH upsert.
+    // -------------------------------------------------------------------------
+
+    describe("a copy saved by a user who can only read the original", () => {
+        before(async () => {
+            await server
+                .post(
+                    `/instances/sceneInstances/${uuids.sceneInstanceUuid}/access`
+                )
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + token)
+                .send({ uuid_user: uuids.secondUserUuid, access: "read" });
+        });
+
+        after(async () => {
+            await server
+                .delete(
+                    `/instances/sceneInstances/${uuids.sceneInstanceUuid}/access/${uuids.secondUserUuid}`
+                )
+                .set("Cookie", "authcookie=" + token);
+        });
+
+        it("PATCH creates the copy for the reader", async () => {
+            const original = await server
+                .get(`/instances/sceneInstances/${uuids.sceneInstanceUuid}`)
+                .set("Cookie", "authcookie=" + secondUserToken);
+            expect(original.status).to.equal(200);
+
+            // As the client builds a copy: the same scene, every uuid of it rewritten.
+            const copy = JSON.parse(
+                JSON.stringify(original.body)
+                    .split(uuids.sceneInstanceUuid)
+                    .join(uuids.copySceneInstanceUuid)
+            );
+            copy.name = "Access test copy";
+
+            const res = await server
+                .patch(
+                    `/instances/sceneInstances/${uuids.copySceneInstanceUuid}`
+                )
+                .set("content-type", "application/json")
+                .set("Cookie", "authcookie=" + secondUserToken)
+                .send(copy);
+            expect(res.status).to.equal(200);
+            expect(res.body).to.include({
+                uuid: uuids.copySceneInstanceUuid,
+                name: "Access test copy",
+            });
+        });
+
+        it("gives the reader delete access to the copy, and nobody else a row", async () => {
+            const res = await server
+                .get(
+                    `/instances/sceneInstances/${uuids.copySceneInstanceUuid}/access`
+                )
+                .set("Cookie", "authcookie=" + secondUserToken);
+            expect(res.status).to.equal(200);
+            expect(res.body).to.have.lengthOf(1);
+            expect(res.body[0]).to.include({
+                uuid_user: uuids.secondUserUuid,
+                read_access: true,
+                edit_access: true,
+                delete_access: true,
+            });
+        });
+
+        it("does not give the original's owner access to the copy", async () => {
+            const res = await server
+                .get(
+                    `/instances/sceneInstances/${uuids.copySceneInstanceUuid}/access/me`
+                )
+                .set("Cookie", "authcookie=" + token);
+            expect(res.status).to.equal(200);
+            expect(res.body).to.deep.equal({ level: null });
+        });
+
+        it("leaves the original's access list as it was", async () => {
+            const res = await server
+                .get(
+                    `/instances/sceneInstances/${uuids.sceneInstanceUuid}/access`
+                )
+                .set("Cookie", "authcookie=" + token);
+            expect(res.status).to.equal(200);
+            const levels = Object.fromEntries(
+                (
+                    res.body as {
+                        uuid_user: string;
+                        read_access: boolean;
+                        edit_access: boolean;
+                        delete_access: boolean;
+                    }[]
+                ).map((r) => [
+                    r.uuid_user,
+                    [r.read_access, r.edit_access, r.delete_access],
+                ])
+            );
+            expect(levels).to.deep.equal({
+                [adminUuid]: [true, true, true],
+                [uuids.secondUserUuid]: [true, false, false],
+            });
         });
     });
 
